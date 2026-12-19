@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: MIT
+name: Fullbleed Markdown and HTML to PDF
+description: Print a README, HTML report or invoice. Download the PDF and optional PNG previews. Check a page limit or reviewed PDF hash.
+author: Fullbleed
+branding:
+  icon: file-text
+  color: green
+inputs:
+  source:
+    description: UTF-8 Markdown or HTML file in the workspace.
+    default: README.md
+  output:
+    description: New PDF file in the workspace.
+    default: document.pdf
+  artifact:
+    description: Download name. Use an empty string to keep files in the job only.
+    default: document
+  preview:
+    description: Include a 96 dpi PNG of every page.
+    default: 'false'
+  paper:
+    description: A4 or Letter. A CSS @page rule can override this.
+    default: A4
+  theme:
+    description: Markdown design (field, studio, ink).
+    default: field
+  css:
+    description: Optional CSS file in the workspace.
+  images:
+    description: PNG or JPEG paths relative to the source folder, one per line.
+  font:
+    description: Local TTF or OTF body font in the workspace.
+  strict-images:
+    description: Fail if any Markdown image would print as a text label.
+    default: 'false'
+  max-pages:
+    description: Fail before saving if the PDF exceeds this many pages (1 to 1000).
+    default: '100'
+  expected-sha256:
+    description: Optional reviewed PDF digest. A mismatch fails the step after uploading the candidate.
+outputs:
+  pdf:
+    description: Workspace-relative PDF path.
+    value: ${{ steps.print.outputs.pdf }}
+  pages:
+    description: Number of PDF pages.
+    value: ${{ steps.print.outputs.pages }}
+  sha256:
+    description: SHA-256 digest of the PDF.
+    value: ${{ steps.print.outputs.sha256 }}
+  previews:
+    description: Workspace-relative directory of PNG pages, or an empty string.
+    value: ${{ steps.print.outputs.previews }}
+  skipped-images:
+    description: Count of Markdown images printed as labels.
+    value: ${{ steps.print.outputs.skipped-images }}
+  artifact-url:
+    description: GitHub download link when an artifact is uploaded.
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - name: Render document
+      id: print
+      shell: bash
+      env:
+        PDF_SOURCE: ${{ inputs.source }}
+        PDF_OUTPUT: ${{ inputs.output }}
+        PDF_PREVIEW: ${{ inputs.preview }}
+        PDF_PAPER: ${{ inputs.paper }}
+        PDF_THEME: ${{ inputs.theme }}
+        PDF_CSS: ${{ inputs.css }}
+        PDF_IMAGES: ${{ inputs.images }}
+        PDF_FONT: ${{ inputs.font }}
+        PDF_MAX_PAGES: ${{ inputs.max-pages }}
+        PDF_STRICT_IMAGES: ${{ inputs.strict-images }}
+        PDF_EXPECTED: ${{ inputs.expected-sha256 }}
+      run: |
+        set -euo pipefail
+        project="$(mktemp -d "$RUNNER_TEMP/fullbleed.XXXXXXXX")"
+        cp "$GITHUB_ACTION_PATH"/package{,-lock}.json "$project/"
+        cd "$project"
+        npm ci --ignore-scripts --no-bin-links --no-audit --no-fund
+        node "$GITHUB_ACTION_PATH/render.mjs"
+    - name: Attach generated files
+      if: ${{ inputs.artifact != '' }}
+      id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ steps.print.outputs.files }}
+        if-no-files-found: error
+        compression-level: 0
+    - name: Report results and check the PDF
+      shell: bash
+      env:
+        PDF_PAGES: ${{ steps.print.outputs.pages }}
+        PDF_SHA: ${{ steps.print.outputs.sha256 }}
+        PDF_SKIPPED: ${{ steps.print.outputs.skipped-images }}
+        PDF_EXPECTED: ${{ inputs.expected-sha256 }}
+        PDF_DOWNLOAD: ${{ steps.upload.outputs.artifact-url }}
+      run: node "$GITHUB_ACTION_PATH/report.mjs"

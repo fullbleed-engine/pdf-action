@@ -1,0 +1,8 @@
+{
+  "name": "fullbleed-pdf-action",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fullbleed": "0.12.1"
+  }
+}

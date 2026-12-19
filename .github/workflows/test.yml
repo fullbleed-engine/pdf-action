@@ -1,0 +1,64 @@
+name: Test PDF action
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  print:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: guide
+        with:
+          source: examples/notes.md
+          output: printed notes/Guide.pdf
+          preview: 'true'
+          strict-images: 'true'
+          artifact: notes-${{ runner.os }}
+          expected-sha256: 6cfb71c698774b413697cadcee2cb7b7a0b431c2958ce8ff4a8a95c99928c02a
+      - uses: ./
+        id: invoice
+        with:
+          source: examples/invoice.html
+          css: examples/invoice.css
+          output: invoice.pdf
+          max-pages: '1'
+          artifact: ''
+      - name: Check a changed document after upload
+        if: runner.os == 'Linux'
+        id: changed
+        continue-on-error: true
+        uses: ./
+        with:
+          source: examples/invoice.html
+          css: examples/invoice.css
+          output: revised/Invoice.pdf
+          artifact: changed-invoice
+          preview: 'true'
+          expected-sha256: ${{ steps.guide.outputs.sha256 }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pypdf==6.19.0
+      - name: Inspect PDFs, previews and step outputs
+        env:
+          GUIDE: ${{ toJSON(steps.guide.outputs) }}
+          INVOICE: ${{ toJSON(steps.invoice.outputs) }}
+          CHANGED_OUTCOME: ${{ steps.changed.outcome }}
+          CHANGED: ${{ toJSON(steps.changed.outputs) }}
+        run: python tests/read_saved.py
+      - name: Exercise paths, limits, explicit assets, CLI parity and failure handling
+        run: python tests/test_action.py
